@@ -12,4 +12,22 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-charts',
+              test: /node_modules[\\/](recharts|d3-|victory-vendor)/,
+            },
+            {
+              name: 'vendor-ui',
+              test: /node_modules[\\/](react|react-dom|radix-ui|@radix-ui|lucide-react)/,
+            },
+          ],
+        },
+      },
+    },
+  },
 })
