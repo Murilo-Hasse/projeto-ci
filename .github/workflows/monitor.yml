@@ -1,0 +1,156 @@
+name: Monitoramento Pós-Deploy (Health Check)
+
+on:
+  schedule:
+    # Executa automaticamente a cada 6 horas para verificar disponibilidade contínua
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: 'URL pública para verificação (deixe vazio para usar a URL padrão do GitHub Pages)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  healthcheck:
+    name: Health Check da Aplicação Publicada
+    runs-on: ubuntu-latest
+    env:
+      DEFAULT_APP_URL: ${{ vars.APP_PUBLIC_URL || 'https://murilo-hasse.github.io/projeto-ci/' }}
+      INPUT_TARGET_URL: ${{ inputs.target_url }}
+    steps:
+      - name: Verificar disponibilidade HTTP e conteúdo esperado (com retries)
+        id: check
+        run: |
+          TARGET_URL="${INPUT_TARGET_URL:-$DEFAULT_APP_URL}"
+          MAX_ATTEMPTS=3
+          SLEEP_SECONDS=5
+          EXPECTED_MARKER="MasterPlan | Banco Mestre S.A."
+          SUCCESS="false"
+          FINAL_STATUS="000"
+          FINAL_TIME="0"
+
+          echo "target_url=$TARGET_URL" >> "$GITHUB_OUTPUT"
+
+          for ATTEMPT in $(seq 1 "$MAX_ATTEMPTS"); do
+            echo "Tentativa ${ATTEMPT}/${MAX_ATTEMPTS}: verificando ${TARGET_URL} ..."
+            RESPONSE_FILE=$(mktemp)
+            METRICS=$(curl -sS -L --max-time 15 -o "$RESPONSE_FILE" -w "%{http_code} %{time_total}" "$TARGET_URL" || echo "000 0")
+            HTTP_STATUS=$(echo "$METRICS" | awk '{print $1}')
+            RESPONSE_TIME=$(echo "$METRICS" | awk '{print $2}')
+            FINAL_STATUS="$HTTP_STATUS"
+            FINAL_TIME="$RESPONSE_TIME"
+
+            if [ "$HTTP_STATUS" = "200" ] && grep -Fq "$EXPECTED_MARKER" "$RESPONSE_FILE" && grep -Fq '<div id="root"></div>' "$RESPONSE_FILE"; then
+              echo "✅ Aplicação disponível e conteúdo validado na tentativa ${ATTEMPT} (HTTP ${HTTP_STATUS} em ${RESPONSE_TIME}s)."
+              SUCCESS="true"
+              rm -f "$RESPONSE_FILE"
+              break
+            fi
+
+            echo "⚠️ Falha na tentativa ${ATTEMPT}: HTTP=${HTTP_STATUS} ou marcador HTML ausente."
+            rm -f "$RESPONSE_FILE"
+
+            if [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ]; then
+              sleep "$SLEEP_SECONDS"
+            fi
+          done
+
+          echo "http_status=$FINAL_STATUS" >> "$GITHUB_OUTPUT"
+          echo "response_time=$FINAL_TIME" >> "$GITHUB_OUTPUT"
+          echo "attempts=$ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "healthy=$SUCCESS" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Resultado do Monitoramento Pós-Deploy"
+            echo "| Campo | Valor |"
+            echo "| :--- | :--- |"
+            echo "| **URL Verificada** | \`${TARGET_URL}\` |"
+            echo "| **Status HTTP** | \`${FINAL_STATUS}\` |"
+            echo "| **Tempo de Resposta** | \`${FINAL_TIME}s\` |"
+            echo "| **Tentativas Realizadas** | \`${ATTEMPT}/${MAX_ATTEMPTS}\` |"
+            echo "| **Conteúdo Esperado (\`${EXPECTED_MARKER}\`)** | \`${SUCCESS}\` |"
+            echo "| **Data/Hora (UTC)** | \`$(date -u +'%Y-%m-%dT%H:%M:%SZ')\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$SUCCESS" != "true" ]; then
+            echo "::error::Indisponibilidade detectada em ${TARGET_URL} (HTTP ${FINAL_STATUS}) após ${MAX_ATTEMPTS} tentativas."
+            exit 1
+          fi
+
+      - name: Abrir ou atualizar GitHub Issue de Incidente em caso de falha
+        if: failure() && inputs.target_url == ''
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const targetUrl = '${{ steps.check.outputs.target_url }}';
+            const httpStatus = '${{ steps.check.outputs.http_status }}';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const title = '🚨 [Monitoramento] Indisponibilidade detectada na SPA MasterPlan';
+            const body = [
+              '## Alerta Automático de Indisponibilidade',
+              `- **URL monitorada:** ${targetUrl}`,
+              `- **Último código HTTP:** \`${httpStatus}\``,
+              `- **Execução do workflow:** [Ver logs no GitHub Actions](${runUrl})`,
+              `- **Horário (UTC):** \`${new Date().toISOString()}\``,
+              '',
+              'Verifique o status do GitHub Pages e o último deploy na branch `master`.'
+            ].join('\n');
+
+            const openIssues = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              per_page: 30,
+            });
+
+            const existing = openIssues.data.find((issue) => issue.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body: `Nova falha consecutiva registrada (HTTP \`${httpStatus}\`) — [Run #${context.runNumber}](${runUrl}).`,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+              });
+            }
+
+      - name: Encerrar Issue de Incidente automaticamente após recuperação
+        if: success() && inputs.target_url == ''
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const title = '🚨 [Monitoramento] Indisponibilidade detectada na SPA MasterPlan';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const openIssues = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              per_page: 30,
+            });
+
+            const existing = openIssues.data.find((issue) => issue.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body: `✅ Serviço normalizado e validado pelo Health Check ([Run #${context.runNumber}](${runUrl})). Encerrando incidente automaticamente.`,
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                state: 'closed',
+              });
+            }
