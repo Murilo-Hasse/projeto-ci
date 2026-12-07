@@ -45,3 +45,73 @@ O **MasterPlan** é uma Single Page Application (SPA) web com foco humorístico 
 - **RNF01:** Aplicação SPA responsiva (Mobile First, com forte foco em Desktop pela natureza corporativa).
 - **RNF02:** Experiência de usuário fluida, com micro-interações via Tailwind CSS.
 - **RNF03:** Componentes acessíveis e limpos com base no ecossistema Shadcn UI.
+
+---
+
+## 5. Registro de Decisões
+
+Decisões tomadas ao longo do desenvolvimento (pergunta → resposta do responsável pelo produto).
+
+### D01 (2026-10-25): Navegação
+
+- **Pergunta:** Como navegar entre Dashboard, Timeline e Simulador?
+- **Decisão:** Abas (componente `Tabs` do Shadcn) numa única página, **sem rotas** (sem React Router).
+
+### D02 (2026-10-25): Tema visual
+
+- **Pergunta:** Tema escuro, claro ou os dois?
+- **Decisão:** **Só tema claro**, com cara de banco tradicional. Não haverá alternância de tema.
+
+### D03 (2026-10-25): Nomes reais vs. fictícios
+
+- **Pergunta:** Podemos usar nomes reais (Banco Master, pessoas envolvidas)?
+- **Decisão:** **Só nomes fictícios ou paródias** (ex: _"Banco Mestre"_, _"Fundo Água de Março"_). O rodapé deve ter um **disclaimer de sátira** deixando claro que tudo é fictício.
+
+### D04 (2026-10-25): Biblioteca de gráficos
+
+- **Pergunta:** Qual biblioteca usar nos gráficos do Simulador?
+- **Decisão:** **Recharts via Shadcn Charts** (componente `chart` do Shadcn).
+
+### D05 (2026-10-25): Escopo da primeira rodada
+
+- **Pergunta:** O que entra na primeira entrega?
+- **Decisão:** Setup (Tailwind + Shadcn + layout base) e **as 3 telas (RF01, RF02, RF03) em versão protótipo**, com dados mockados.
+
+### D06 (2026-10-25): Banners de publicidade falsos
+
+- **Pergunta:** Os banners da monetização simulada entram já?
+- **Decisão:** **Sim.** Entra um banner rotativo com anúncios satíricos.
+
+### D07 (2026-12-06): Hospedagem e Deploy Automatizado
+
+- **Pergunta:** Hospedar no GitHub Pages com deploy via GitHub Actions ou Cloudflare Pages?
+- **Decisão:** **GitHub Pages**, publicado automaticamente pelo pipeline no GitHub Actions a partir do artefato gerado na etapa de build.
+
+### D08 (2026-12-06): Testes Automatizados e Cobertura
+
+- **Pergunta:** Usar Vitest + Testing Library com cobertura mínima de 70% bloqueando o pipeline?
+- **Decisão:** **Sim.** Suíte com **Vitest + React Testing Library + `@vitest/coverage-v8`**, exigindo cobertura mínima de **70%** (linhas, funções, branches e statements) como quality gate bloqueante no CI.
+
+### D09 (2026-12-06): Ferramentas de Segurança no Pipeline
+
+- **Pergunta:** Adotar CodeQL (SAST), Gitleaks (secret scanning), `pnpm audit` + Dependabot (SCA) e actions fixadas por SHA?
+- **Decisão:** **Sim, conjunto completo aprovado:**
+  - **SAST:** GitHub CodeQL (`codeql.yml`) analisando JavaScript/TypeScript.
+  - **Secret Scanning:** Gitleaks (`gitleaks-action`) verificando vazamento de credenciais.
+  - **Dependências (SCA):** `pnpm audit` no pipeline + Dependabot configurado para `npm` e `github-actions`.
+  - **Supply Chain:** Actions de terceiros fixadas por hash SHA imutável e `permissions` mínimas em todos os workflows.
+
+### D10 (2026-12-06): Containerização com Docker (Bônus)
+
+- **Pergunta:** Incluir `Dockerfile` multi-stage com Nginx e publicação automatizada no GHCR?
+- **Decisão:** **Sim.** Build multi-stage (`node:24-alpine` + `nginx:1.27-alpine`) com publicação automática da imagem no **GitHub Container Registry (`ghcr.io`)** integrada ao pipeline.
+
+### D11 (2026-12-06): Estratégia de Branches e Versionamento
+
+- **Pergunta:** GitHub Flow ou Git Flow com branches curtas e PRs?
+- **Decisão:** **Git Flow** (`master` para produção + `develop` para integração) combinado com **branches curtas por funcionalidade/etapa** (`feat/*`, `ci/*`, `test/*`, `docs/*`), merges preservando histórico (`--no-ff`), Pull Requests e tags SemVer (`v0.1.0` a `v1.0.0`).
+
+### D12 (2026-12-06): Monitoramento Pós-Deploy
+
+- **Pergunta:** Como estruturar o monitoramento contínuo exigido após o deploy?
+- **Decisão:** Workflow dedicado no GitHub Actions (`monitor.yml`) com execução agendada (`cron`) e disparo manual (`workflow_dispatch`), validando código HTTP, tempo de resposta, conteúdo esperado da SPA publicada, novas tentativas automáticas (retries) e abertura automática de Issue em caso de indisponibilidade.
