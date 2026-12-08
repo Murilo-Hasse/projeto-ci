@@ -130,36 +130,26 @@ pnpm preview
 
 ## 6. Estratégia de branches e versionamento
 
-O projeto adota **Git Flow enxuto combinado com branches curtas por funcionalidade/etapa**, Pull Requests e tags de **Versionamento Semântico (SemVer)**:
+O projeto adota **Trunk-Based Development** com **branches curtas, Pull Requests e tags de Versionamento Semântico (SemVer)**:
 
-- **`master`**: branch de produção. Todo commit/merge em `master` aciona o pipeline completo, publica a imagem `:latest` no GHCR e realiza o deploy automático no GitHub Pages.
-- **`develop`**: branch de integração contínua onde as entregas incrementais são consolidadas via merges explícitos (`--no-ff`), preservando a rastreabilidade de cada etapa no grafo do Git.
-- **Branches curtas temáticas:**
-  - `docs/*` — especificações, decisões arquiteturais e documentação (`docs/spec-decisions`, `docs/readme-and-architecture`)
-  - `feat/*` — evolução incremental do produto e infraestrutura (`feat/ui-foundation`, `feat/mock-data-and-shell`, `feat/spa-modules`, `feat/docker-bonus`)
-  - `test/*` — suíte automatizada e cobertura (`test/vitest-coverage`)
-  - `ci/*` — automações de pipeline, segurança e observabilidade (`ci/full-pipeline-security-monitoring`)
-- **Versionamento SemVer (tags anotadas):** `v0.1.0` (fundação UI) → `v0.2.0` (dados e layout) → `v0.3.0` (módulos SPA) → `v0.4.0` (testes e cobertura) → `v0.5.0` (Docker) → `v0.6.0` (CI/CD, segurança e monitoramento) → `v1.0.0` (release final).
+- **`master` (tronco único / produção):** única branch permanente do repositório, mantida sempre íntegra e pronta para deploy. Todo merge na `master` aciona o pipeline completo, publica o artefato `dist/` no repositório dedicado `projeto-ci-build` (GitHub Pages) e atualiza a imagem `:latest` no GHCR.
+- **Branches curtas + Pull Requests:** novas mudanças, correções e atualizações automáticas do Dependabot nascem em branches de curta duração (`feat/*`, `fix/*`, `chore/*`, `dependabot/*`) diretamente a partir da `master`, passam por todas as validações automatizadas no Pull Request e são removidas logo após o merge.
+- **Versionamento SemVer (tags anotadas):** marcos evolutivos são versionados diretamente com tags (`v0.1.0` a `v0.6.0` durante a construção inicial e `v1.0.0` em diante no tronco), permitindo rastreabilidade de releases e imagens Docker versionadas sem precisar manter branches de longa duração.
+- **Evolução documentada (Decisão `D14` no `SPEC.md`):** na etapa inicial de bootstrap até a `v1.0.0`, as entregas temáticas foram consolidadas em `develop`/`release/v1.0.0` e integradas via PRs (`#1`, `#2`, `#9`) na `master`. Após a estabilização do pipeline, o fluxo foi simplificado para **Trunk-Based Development** por ser mais aderente a um time enxuto e à entrega contínua — evitando a burocracia do Git Flow quando o próprio CI/CD já funciona como barreira automatizada de qualidade.
 
 ```mermaid
 flowchart LR
-  M0["master (inicial)"] --> D0["develop"]
-  D0 --> B1["docs/spec-decisions"] --> D1["develop"]
-  D1 --> B2["feat/ui-foundation"] --> D2["develop (v0.1.0)"]
-  D2 --> B3["feat/mock-data-and-shell"] --> D3["develop (v0.2.0)"]
-  D3 --> B4["feat/spa-modules"] --> D4["develop (v0.3.0)"]
-  D4 --> B5["test/vitest-coverage"] --> D5["develop (v0.4.0)"]
-  D5 --> B6["feat/docker-bonus"] --> D6["develop (v0.5.0)"]
-  D6 --> B7["ci/full-pipeline-security-monitoring"] --> D7["develop (v0.6.0)"]
-  D7 --> B8["docs/readme-and-architecture"] --> D8["develop"]
-  D8 -->|Pull Request / Release| M1["master (v1.0.0)"]
+  M0["master (tronco único)"] --> B1["Branch curta\n(feat/*, chore/*, dependabot/*)"]
+  B1 --> PR["Pull Request → master\n(CI: Qualidade + Testes + Segurança + Build)"]
+  PR -->|Merge após checks verdes| M1["master + Tag SemVer (v1.0.0)"]
+  M1 --> Deploy["Deploy automático\n(projeto-ci-build + GHCR)"]
 ```
 
 ---
 
 ## 7. Pipeline CI/CD
 
-O workflow principal ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) é disparado automaticamente em `push` (`master`, `develop` e tags `v*`), `pull_request` (`master`, `develop`) e manualmente via `workflow_dispatch`.
+O workflow principal ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) é disparado automaticamente em `push` (`master` e tags `v*`), `pull_request` direcionado à `master` e manualmente via `workflow_dispatch`.
 
 ```mermaid
 flowchart LR

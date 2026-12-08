@@ -2,9 +2,9 @@ name: CodeQL SAST
 
 on:
   push:
-    branches: [master, develop]
+    branches: [master]
   pull_request:
-    branches: [master, develop]
+    branches: [master]
   schedule:
     - cron: '25 6 * * 1'
   workflow_dispatch:

@@ -121,3 +121,9 @@ Decisões tomadas ao longo do desenvolvimento (pergunta → resposta do respons�
 - **Pergunta:** Publicar o GitHub Pages no mesmo repositório ou enviar a pasta `dist/` para um repositório dedicado de build/artefato?
 - **Decisão:** **Repositório dedicado de artefato (`Murilo-Hasse/projeto-ci-build`)**, mantendo separação física entre código-fonte (`projeto-ci`) e artefato publicado (`projeto-ci-build`).
 - **Segurança & Configuração:** O job `deploy` baixa o artefato validado `masterplan-spa-dist` e realiza o push da pasta `dist/` (com `.nojekyll`) para a branch `main` de `projeto-ci-build` autenticando via **SSH Deploy Key** exclusiva (`secrets.BUILD_REPO_DEPLOY_KEY`) e variáveis de repositório (`vars.BUILD_REPO`, `vars.BUILD_REPO_BRANCH`, `vars.APP_PUBLIC_URL`).
+
+### D14 (2026-12-07): Consolidação para Trunk-Based Development
+
+- **Contexto:** Durante o bootstrap inicial até a `v1.0.0`, o projeto utilizou branches temáticas consolidadas em `develop` e promovidas via `release/v1.0.0` por Pull Request para `master`.
+- **Decisão:** Adotar **Trunk-Based Development** (`master` como tronco único + branches curtas por mudança integradas via Pull Request + tags SemVer direto no tronco), removendo a branch permanente `develop`.
+- **Justificativa:** Para um time enxuto apoiado por automações de CI/CD, manter múltiplas branches de longa duração adiciona atrito sem ganho real de segurança, uma vez que o próprio pipeline (lint, análise estática, testes >= 70%, SCA, SAST e secret scanning) atua como barreira automatizada antes de qualquer merge no tronco.
