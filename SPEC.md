@@ -115,3 +115,9 @@ Decisões tomadas ao longo do desenvolvimento (pergunta → resposta do respons�
 
 - **Pergunta:** Como estruturar o monitoramento contínuo exigido após o deploy?
 - **Decisão:** Workflow dedicado no GitHub Actions (`monitor.yml`) com execução agendada (`cron`) e disparo manual (`workflow_dispatch`), validando código HTTP, tempo de resposta, conteúdo esperado da SPA publicada, novas tentativas automáticas (retries) e abertura automática de Issue em caso de indisponibilidade.
+
+### D13 (2026-12-07): Repositório Dedicado de Artefato/Deploy (`projeto-ci-build`)
+
+- **Pergunta:** Publicar o GitHub Pages no mesmo repositório ou enviar a pasta `dist/` para um repositório dedicado de build/artefato?
+- **Decisão:** **Repositório dedicado de artefato (`Murilo-Hasse/projeto-ci-build`)**, mantendo separação física entre código-fonte (`projeto-ci`) e artefato publicado (`projeto-ci-build`).
+- **Segurança & Configuração:** O job `deploy` baixa o artefato validado `masterplan-spa-dist` e realiza o push da pasta `dist/` (com `.nojekyll`) para a branch `main` de `projeto-ci-build` autenticando via **SSH Deploy Key** exclusiva (`secrets.BUILD_REPO_DEPLOY_KEY`) e variáveis de repositório (`vars.BUILD_REPO`, `vars.BUILD_REPO_BRANCH`, `vars.APP_PUBLIC_URL`).

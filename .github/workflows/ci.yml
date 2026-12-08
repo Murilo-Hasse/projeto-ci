@@ -167,12 +167,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Empacotar artefato para o GitHub Pages
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
-        with:
-          path: dist/
-
   # ============================================================================
   # 5. Docker (Bônus) — Build Multi-Stage & Publicação no GHCR
   # ============================================================================
@@ -221,24 +215,65 @@ jobs:
           cache-to: type=gha,mode=max
 
   # ============================================================================
-  # 6. Deploy Contínuo — GitHub Pages (somente branch master)
+  # 6. Deploy Contínuo — Repositório de Artefato / GitHub Pages (somente master)
   # ============================================================================
   deploy:
-    name: Deploy GitHub Pages
+    name: Deploy Artefato (projeto-ci-build)
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     needs: [build]
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: production
+      url: ${{ vars.APP_PUBLIC_URL || 'https://murilo-hasse.github.io/projeto-ci-build/' }}
+    env:
+      BUILD_REPO: ${{ vars.BUILD_REPO || 'Murilo-Hasse/projeto-ci-build' }}
+      BUILD_REPO_BRANCH: ${{ vars.BUILD_REPO_BRANCH || 'main' }}
+      APP_PUBLIC_URL: ${{ vars.APP_PUBLIC_URL || 'https://murilo-hasse.github.io/projeto-ci-build/' }}
     steps:
-      - name: Configurar ambiente GitHub Pages
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - name: Baixar artefato validado (masterplan-spa-dist)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: masterplan-spa-dist
+          path: deploy-dist
 
-      - name: Publicar artefato no GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+      - name: Publicar dist/ no repositório de build via SSH Deploy Key
+        env:
+          DEPLOY_KEY: ${{ secrets.BUILD_REPO_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::Secret BUILD_REPO_DEPLOY_KEY não configurada. Cadastre a chave privada SSH em Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+          KEY_PATH="$RUNNER_TEMP/deploy_key"
+          KNOWN_HOSTS="$RUNNER_TEMP/known_hosts"
+          printf '%s\n' "$DEPLOY_KEY" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          ssh-keyscan -H github.com > "$KNOWN_HOSTS" 2>/dev/null
+
+          cd deploy-dist
+          touch .nojekyll
+
+          git init -b "$BUILD_REPO_BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "deploy(dist): publish MasterPlan SPA from ${GITHUB_REPOSITORY}@${GITHUB_SHA::7}"
+
+          GIT_SSH_COMMAND="ssh -i $KEY_PATH -o UserKnownHostsFile=$KNOWN_HOSTS -o IdentitiesOnly=yes" \
+            git push --force "git@github.com:${BUILD_REPO}.git" "HEAD:refs/heads/${BUILD_REPO_BRANCH}"
+
+          {
+            echo "### Deploy Concluído no Repositório de Artefato"
+            echo "- **Repositório destino:** \`${BUILD_REPO}\` (branch \`${BUILD_REPO_BRANCH}\`)"
+            echo "- **Commit de origem:** \`${GITHUB_REPOSITORY}@${GITHUB_SHA}\`"
+            echo "- **URL pública (GitHub Pages):** ${APP_PUBLIC_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remover chave SSH temporária
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"

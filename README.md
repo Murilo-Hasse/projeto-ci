@@ -4,7 +4,8 @@
 [![CodeQL SAST](https://github.com/Murilo-Hasse/projeto-ci/actions/workflows/codeql.yml/badge.svg)](https://github.com/Murilo-Hasse/projeto-ci/actions/workflows/codeql.yml)
 [![Monitoramento Pós-Deploy](https://github.com/Murilo-Hasse/projeto-ci/actions/workflows/monitor.yml/badge.svg)](https://github.com/Murilo-Hasse/projeto-ci/actions/workflows/monitor.yml)
 
-> **Aplicação publicada (GitHub Pages):** [https://murilo-hasse.github.io/projeto-ci/](https://murilo-hasse.github.io/projeto-ci/)  
+> **Aplicação publicada (GitHub Pages):** [https://murilo-hasse.github.io/projeto-ci-build/](https://murilo-hasse.github.io/projeto-ci-build/)  
+> **Repositório de Artefato (dist/):** [Murilo-Hasse/projeto-ci-build](https://github.com/Murilo-Hasse/projeto-ci-build)  
 > **Imagem Docker (GHCR):** `ghcr.io/murilo-hasse/projeto-ci:latest`
 
 ---
@@ -169,7 +170,7 @@ flowchart LR
   T --> B
   S --> B
   B --> D["5. Docker & GHCR\n(Multi-stage Image)"]
-  B --> P["6. Deploy\n(GitHub Pages — master)"]
+  B --> P["6. Deploy\n(projeto-ci-build / GitHub Pages — master)"]
 ```
 
 - **Execução paralela e *Fail-Fast*:** os jobs `quality`, `test` e `security` rodam em paralelo para feedback rápido. O job `build` declara `needs: [quality, test, security]`, garantindo que **qualquer falha de lint, tipagem, teste, cobertura ou segurança bloqueie imediatamente a geração do artefato e o deploy**.
@@ -208,7 +209,7 @@ O pipeline incorpora práticas de *DevSecOps* cobrindo código, segredos, depend
 4. **Segurança da Cadeia de Suprimentos & Menor Privilégio:**
    - Todas as GitHub Actions são **fixadas por hash SHA de 40 caracteres imutável** (evitando ataques de *tag hijacking*).
    - `packageManager` no `package.json` fixa a versão exata do `pnpm` com checksum `sha512`, validado pelo Corepack e `pnpm install --frozen-lockfile`.
-   - Bloco `permissions` restritivo declarado explicitamente em cada workflow/job, utilizando apenas `GITHUB_TOKEN` efêmero e variáveis de repositório (`vars.APP_PUBLIC_URL`).
+   - Bloco `permissions` restritivo declarado explicitamente em cada workflow/job, utilizando apenas `GITHUB_TOKEN` efêmero, **SSH Deploy Key exclusiva** (`secrets.BUILD_REPO_DEPLOY_KEY` com permissão restrita ao repositório de artefato `projeto-ci-build`) e variáveis de repositório (`vars.BUILD_REPO`, `vars.BUILD_REPO_BRANCH`, `vars.APP_PUBLIC_URL`).
 
 ---
 
@@ -225,16 +226,21 @@ Respondendo objetivamente aos critérios de geração e uso do artefato:
 3. **Em qual etapa do pipeline é produzido:** no job `build` (`Build & Artefato SPA`) do workflow `ci.yml`, somente após aprovação simultânea dos jobs `quality`, `test` e `security`.
 4. **Como o artefato é utilizado na publicação:**
    - É arquivado no histórico da execução via `actions/upload-artifact` com o nome **`masterplan-spa-dist`** (disponível para download e auditoria por 14 dias);
-   - Em pushes na branch `master`, o mesmo diretório `dist/` é empacotado por `actions/upload-pages-artifact` e consumido diretamente pelo job subsequente `deploy` (`actions/deploy-pages`), garantindo que o exato artefato validado seja publicado sem recompilação.
+   - Em pushes na branch `master`, o job `deploy` baixa esse **exato artefato** via `actions/download-artifact` (`masterplan-spa-dist`), adiciona `.nojekyll` e publica apenas os arquivos compilados na branch `main` do repositório dedicado de artefato [`Murilo-Hasse/projeto-ci-build`](https://github.com/Murilo-Hasse/projeto-ci-build) — garantindo separação completa entre código-fonte e artefato de produção sem recompilação.
 
 ---
 
 ## 12. Deploy
 
-A aplicação é publicada gratuitamente no **GitHub Pages** de forma 100% automatizada pelo job `deploy` em [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+A publicação segue o modelo de **repositório dedicado de artefato** ([`Murilo-Hasse/projeto-ci-build`](https://github.com/Murilo-Hasse/projeto-ci-build)) servido pelo **GitHub Pages**, automatizado pelo job `deploy` em [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
-- **URL pública:** `https://murilo-hasse.github.io/projeto-ci/`
-- **Configuração única no repositório GitHub:** em *Settings → Pages → Build and deployment*, selecionar **Source: GitHub Actions**. A partir disso, todo merge na branch `master` atualiza automaticamente o ambiente `github-pages` usando federação OIDC (`id-token: write`), sem chaves estáticas de deploy.
+- **URL pública:** `https://murilo-hasse.github.io/projeto-ci-build/`
+- **Autenticação segura:** o job lê a chave SSH privada armazenada no secret `BUILD_REPO_DEPLOY_KEY` (com acesso de escrita restrito exclusivamente ao repositório `projeto-ci-build`), grava a chave temporariamente em `$RUNNER_TEMP`, valida a identidade do host GitHub via `ssh-keyscan`, envia um commit limpo contendo a `dist/` e remove a chave imediatamente ao término (`if: always()`).
+- **Variáveis de ambiente configuráveis (`Settings → Secrets and variables → Actions → Variables`):**
+  - `BUILD_REPO`: `Murilo-Hasse/projeto-ci-build`
+  - `BUILD_REPO_BRANCH`: `main`
+  - `APP_PUBLIC_URL`: `https://murilo-hasse.github.io/projeto-ci-build/`
+- **Configuração no repositório `projeto-ci-build`:** em *Settings → Pages → Build and deployment*, selecionar **Source: Deploy from a branch**, branch **`main`**, pasta **`/ (root)`**.
 
 ---
 
@@ -252,7 +258,7 @@ flowchart LR
 
 ### Como identifica disponibilidade vs. indisponibilidade
 
-1. **Requisição com novas tentativas (*retries*):** realiza até **3 tentativas** espaçadas por 5 segundos (`curl -sS -L --max-time 15`) contra a URL pública (`https://murilo-hasse.github.io/projeto-ci/` ou variável `vars.APP_PUBLIC_URL`), evitando falsos positivos por oscilação momentânea de rede.
+1. **Requisição com novas tentativas (*retries*):** realiza até **3 tentativas** espaçadas por 5 segundos (`curl -sS -L --max-time 15`) contra a URL pública (`https://murilo-hasse.github.io/projeto-ci-build/` ou variável `vars.APP_PUBLIC_URL`), evitando falsos positivos por oscilação momentânea de rede.
 2. **Validação dupla (Status + Conteúdo):** a aplicação só é considerada saudável se responder **`HTTP 200`** **e** o HTML contiver os marcadores esperados (`MasterPlan | Banco Mestre S.A.` e `<div id="root"></div>`).
 3. **Registro e resposta a incidentes:**
    - Toda execução grava uma tabela com URL, código HTTP, latência em segundos, número de tentativas e carimbo UTC no *Job Summary* do GitHub Actions.
@@ -293,4 +299,5 @@ Links rápidos para verificação prática de todos os critérios avaliativos no
 - **Histórico de Health Checks Pós-Deploy:** [`Actions → Monitoramento Pós-Deploy`](https://github.com/Murilo-Hasse/projeto-ci/actions/workflows/monitor.yml)
 - **Pacote de Imagem Container (GHCR):** [`Packages → projeto-ci`](https://github.com/Murilo-Hasse/projeto-ci/pkgs/container/projeto-ci)
 - **Branches, Tags e Pull Requests:** [`Network / Branches`](https://github.com/Murilo-Hasse/projeto-ci/network) e [`Pull Requests`](https://github.com/Murilo-Hasse/projeto-ci/pulls)
-- **Aplicação em Produção (GitHub Pages):** [https://murilo-hasse.github.io/projeto-ci/](https://murilo-hasse.github.io/projeto-ci/)
+- **Repositório de Artefato (dist/):** [`Murilo-Hasse/projeto-ci-build`](https://github.com/Murilo-Hasse/projeto-ci-build)
+- **Aplicação em Produção (GitHub Pages):** [https://murilo-hasse.github.io/projeto-ci-build/](https://murilo-hasse.github.io/projeto-ci-build/)

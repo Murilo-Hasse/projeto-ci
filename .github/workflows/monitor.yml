@@ -20,7 +20,7 @@ jobs:
     name: Health Check da Aplicação Publicada
     runs-on: ubuntu-latest
     env:
-      DEFAULT_APP_URL: ${{ vars.APP_PUBLIC_URL || 'https://murilo-hasse.github.io/projeto-ci/' }}
+      DEFAULT_APP_URL: ${{ vars.APP_PUBLIC_URL || 'https://murilo-hasse.github.io/projeto-ci-build/' }}
       INPUT_TARGET_URL: ${{ inputs.target_url }}
     steps:
       - name: Verificar disponibilidade HTTP e conteúdo esperado (com retries)
